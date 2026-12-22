@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.db import RefreshTokenModel, UserModel, SessionLocal
 from app.repositories.users import UserRepository
+from app.services.email_service import email_service
 from app.schemas.auth import (
     EmailVerificationConfirm,
     LoginRequest,
@@ -82,6 +83,7 @@ def _issue_tokens(user: UserModel, session, *, user_agent: str | None = None, ip
 def register(payload: RegisterRequest) -> UserResponse:
     try:
         user = user_repository.create(payload, password_hash.hash(payload.password))
+        verification_token: str | None = None
         session = SessionLocal()
         try:
             row = session.get(UserModel, str(user.id))
@@ -93,7 +95,8 @@ def register(payload: RegisterRequest) -> UserResponse:
                 session.commit()
         finally:
             session.close()
-        # Email delivery is intentionally deferred to the configured provider integration.
+        if verification_token:
+            email_service.send_verification(str(user.email), verification_token)
         return user
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
@@ -197,8 +200,8 @@ def request_password_reset(payload: PasswordResetRequest) -> None:
             user.password_reset_token_hash = _hash_token(token)
             user.password_reset_expires_at = now + timedelta(minutes=30)
             user.updated_at = now
-            # Delivery is intentionally deferred to the email provider integration.
             session.commit()
+            email_service.send_password_reset(str(user.email), token)
     finally:
         session.close()
 

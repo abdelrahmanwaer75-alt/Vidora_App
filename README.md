@@ -155,7 +155,24 @@ YTDLP_SOCKET_TIMEOUT_SECONDS=20
 
 yt-dlp is installed by `backend/requirements.txt` and ffmpeg is installed in the backend image, which the worker needs to merge separate video and audio streams. Only download content you own or are authorized to download; the platform allowlist is a product decision, not a legal opinion.
 
-Both `/api/v1/analyze` and `/api/v1/analyzer/preview` delegate to the same analyzer service and require the client's `authorized` flag. Public URL validation rejects invalid schemes, embedded credentials, localhost, private/loopback/reserved/link-local/metadata addresses, and unsafe DNS answers. Adapter implementations must reuse the validated resolution result to prevent DNS rebinding between validation and outbound access.
+Both `/api/v1/analyze` and `/api/v1/analyzer/preview` delegate to the same analyzer service and require the client's `authorized` flag.
+
+## Release signing
+
+The release keystore is never committed. `android/app/build.gradle.kts` reads it from `android/key.properties` (already git-ignored) or from the environment, so the same build works locally and in CI:
+
+```bash
+keytool -genkeypair -v -keystore vidora-release.jks -alias vidora \
+  -keyalg RSA -keysize 2048 -validity 10000
+
+# android/key.properties (never commit this file)
+storeFile=/absolute/path/to/vidora-release.jks
+storePassword=<password>
+keyAlias=vidora
+keyPassword=<password>
+```
+
+A CI job that holds the keystore as a secret sets `VIDORA_KEYSTORE_PATH`, `VIDORA_KEYSTORE_PASSWORD`, `VIDORA_KEY_ALIAS` and `VIDORA_KEY_PASSWORD` instead. With no keystore at all the release build still succeeds but is signed with the debug key: that APK is for local testing only and must not be published. `flutter build apk --release` is built in CI so this path stays honest. Public URL validation rejects invalid schemes, embedded credentials, localhost, private/loopback/reserved/link-local/metadata addresses, and unsafe DNS answers. Adapter implementations must reuse the validated resolution result to prevent DNS rebinding between validation and outbound access.
 
 ## Final production-hardening status
 
