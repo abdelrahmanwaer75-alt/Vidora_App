@@ -4,7 +4,7 @@ Vidora is a Flutter client and FastAPI backend for authorized media analysis, do
 
 ## Project status
 
-The application has a production-oriented architecture, but it is **not yet a fully production-ready downloader** because approved platform download adapters are not implemented. The backend refuses unavailable download execution with `FEATURE_NOT_AVAILABLE`; it does not fabricate metadata, formats, progress, or output files.
+The application analyzes and downloads media through an isolated yt-dlp worker. Five platforms are allowlisted (Reddit, Vimeo, Dailymotion, SoundCloud, Twitch); every other platform is refused instead of guessed. Nothing is fabricated: metadata, formats, progress and output files come from the extractor, and a platform that is switched off answers `FEATURE_NOT_AVAILABLE` rather than pretending to work.
 
 | Area | Status | Notes |
 |---|---|---|
@@ -12,7 +12,7 @@ The application has a production-oriented architecture, but it is **not yet a fu
 | Authentication | Ready for integration testing | Argon2 passwords, access/refresh JWTs, rotation, revocation, issuer/audience/expiration checks, and protected user-scoped routes are implemented. |
 | Database | Partially ready | SQLAlchemy 2.x and Alembic migrations target PostgreSQL in production; SQLite is used for local tests. |
 | Queue and worker | Partially ready | Redis Streams, consumer groups, acknowledgement, retry, pending recovery, dead-letter handling, and truthful state transitions are covered by tests. |
-| Downloader | Not ready for production | No approved platform download adapter is enabled. |
+| Downloader | Working, needs real-account validation | yt-dlp runs as an isolated worker subprocess behind the platform adapter contract; progress, cancellation, pause/resume and storage are covered by tests, including integration tests against a local HTTP server. |
 | Flutter integration | Partially ready | Riverpod, GoRouter, typed API models, WebSocket download updates, player, playlists, and background bridges are present; Flutter SDK validation was unavailable in this sandbox. |
 | Docker | Configuration ready | API and worker use non-root UID/GID, read-only roots, dropped capabilities, health checks, and restart policies. Runtime build/up validation requires Docker. |
 
@@ -125,7 +125,9 @@ Media files use the `MediaStorage` boundary and the configured `DOWNLOAD_DIRECTO
 
 Download processing now has an explicit state machine for queued, starting, downloading, completed, cancelling, cancelled, failed, and retry-to-queued paths. Redis Streams remains the reliability boundary with consumer groups, acknowledgement, pending-message recovery through `XAUTOCLAIM`, transient retry scheduling, dead-letter handling, and lifecycle event publishing.
 
-The worker only reports progress received from an extractor callback. When an adapter does not provide a total size, it emits bytes downloaded without inventing a percentage. Unavailable adapters fail with `FEATURE_NOT_AVAILABLE`; no download or progress is simulated. Pause and resume return `FEATURE_NOT_AVAILABLE` until an extractor exposes native pause support rather than pretending that a state-only toggle pauses I/O.
+The worker only reports progress received from the extractor's own progress callback. When the source does not report a total size, it emits bytes downloaded without inventing a percentage, and a platform that is disabled fails with `FEATURE_NOT_AVAILABLE` instead of simulating progress.
+
+Pause stops the transfer for real: the worker treats `PAUSED` as a stop signal, terminates the yt-dlp process and keeps the task paused while the partial `.part` file stays on disk, so resume continues from the same byte. Cancelling keeps the same partial file and marks the task cancelled.
 
 Idempotency remains scoped to the authenticated owner and `Idempotency-Key`, cancellation is ownership-scoped, and failed transient processing is capped at three retries with bounded exponential backoff. A worker crash leaves the Redis message pending for recovery instead of acknowledging it prematurely.
 
@@ -133,9 +135,27 @@ Idempotency remains scoped to the authenticated owner and `Idempotency-Key`, can
 
 The analyzer uses isolated platform packages under `backend/app/extractors/reddit`, `vimeo`, `dailymotion`, `soundcloud`, and `twitch`. The registry allowlist contains only those five platforms; prohibited services such as YouTube, Instagram, Facebook, TikTok, and X/Twitter resolve to an unsupported generic result.
 
-Analyzer results expose verified metadata and format fields including bitrate, resolution, fps, size, duration, MIME type, extension, quality, restrictions, and limitations. Unconfigured adapters return `supported=false`, `FEATURE_NOT_AVAILABLE`, empty format lists, and null metadata. The system never fabricates metadata, formats, sizes, durations, progress, or download URLs.
+Analyzer results expose verified metadata and format fields including bitrate, resolution, fps, size, duration, MIME type, extension, quality, restrictions, and limitations. A platform that is disabled by configuration returns `supported=false`, `FEATURE_NOT_AVAILABLE`, empty format lists, and null metadata; a platform that is enabled returns what yt-dlp actually reported, with storyboards and manifests filtered out. The system never fabricates metadata, formats, sizes, durations, progress, or download URLs.
 
-Both `/api/v1/analyze` and `/api/v1/analyzer/preview` delegate to the same analyzer service. Public URL validation rejects invalid schemes, embedded credentials, localhost, private/loopback/reserved/link-local/metadata addresses, and unsafe DNS answers. Adapter implementations must reuse the validated resolution result to prevent DNS rebinding between validation and outbound access.
+## Download engine
+
+`backend/app/extractors/ytdlp/runner.py` runs yt-dlp as a child process: an argv list (never a shell), a scratch `HOME`, `--ignore-config`, no cache directory, a socket timeout, bounded retries and a hard deadline. Progress comes from `--progress-template`, the stored path from `--print after_move`, and cancellation terminates the whole process group. Failures are classified as retryable (transient, retried with backoff) or permanent.
+
+`backend/app/extractors/ytdlp/adapter.py` turns that into Vidora's contract: `AnalyzerResult` for the preview, `DownloadResult` for the worker, files stored under `<DOWNLOAD_DIRECTORY>/downloads/<owner>/<task>/`, host allowlists per platform, and one enable switch per platform.
+
+Configuration:
+
+```bash
+EXTRACTOR_PLATFORMS=reddit,vimeo,dailymotion,soundcloud,twitch   # empty disables every platform
+YTDLP_TIMEOUT_SECONDS=1800
+YTDLP_METADATA_TIMEOUT_SECONDS=120
+YTDLP_MAX_FILESIZE_MB=2048
+YTDLP_SOCKET_TIMEOUT_SECONDS=20
+```
+
+yt-dlp is installed by `backend/requirements.txt` and ffmpeg is installed in the backend image, which the worker needs to merge separate video and audio streams. Only download content you own or are authorized to download; the platform allowlist is a product decision, not a legal opinion.
+
+Both `/api/v1/analyze` and `/api/v1/analyzer/preview` delegate to the same analyzer service and require the client's `authorized` flag. Public URL validation rejects invalid schemes, embedded credentials, localhost, private/loopback/reserved/link-local/metadata addresses, and unsafe DNS answers. Adapter implementations must reuse the validated resolution result to prevent DNS rebinding between validation and outbound access.
 
 ## Final production-hardening status
 
