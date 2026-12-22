@@ -14,9 +14,7 @@ class StoredSettings {
 /// [FlutterSecureStorage] for the session, so preferences reuse it instead of
 /// pulling in a second key-value plugin.
 class SettingsStorage {
-  const SettingsStorage({
-    FlutterSecureStorage storage = const FlutterSecureStorage(),
-  }) : _storage = storage;
+  const SettingsStorage({this._storage = const FlutterSecureStorage()});
 
   static const localeKey = 'vidora_locale';
   static const themeModeKey = 'vidora_theme_mode';

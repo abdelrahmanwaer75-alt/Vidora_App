@@ -150,7 +150,7 @@ class ApiClient {
         await clearSession();
         return null;
       }
-      return _saveSession(session);
+      return await _saveSession(session);
     } on ApiFailure {
       await clearSession();
       return null;

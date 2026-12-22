@@ -23,10 +23,9 @@ class SettingsState {
 
 class SettingsController extends StateNotifier<SettingsState> {
   SettingsController({
-    SettingsStorage storage = const SettingsStorage(),
+    this._storage = const SettingsStorage(),
     SettingsState? initial,
-  }) : _storage = storage,
-       super(initial ?? const SettingsState()) {
+  }) : super(initial ?? const SettingsState()) {
     unawaited(_restore());
   }
 
