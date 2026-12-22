@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 from fastapi import HTTPException
 
 from app.core.typing import as_http_url
+from app.extractors.base import ExtractorFailure
 from app.extractors.registry import registry
 from app.schemas.analyzer import AnalyzerResult, MediaKind, Platform
 
@@ -120,4 +121,7 @@ async def build_preview(raw_url: str, *, authorized: bool = False) -> AnalyzerRe
     extractor = registry.get(platform)
     if extractor is None or not registry.is_allowed(platform):
         return _generic_result(raw_url)
-    return await extractor.analyze(raw_url, authorized=authorized)
+    try:
+        return await extractor.analyze(raw_url, authorized=authorized)
+    except ExtractorFailure as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc

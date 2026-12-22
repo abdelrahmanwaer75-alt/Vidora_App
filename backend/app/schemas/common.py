@@ -26,6 +26,10 @@ class VersionResponse(BaseModel):
 
 class AnalyzeRequest(BaseModel):
     url: HttpUrl
+    authorized: bool = Field(
+        default=False,
+        description="The client confirms it is authorized to analyze and download this source",
+    )
 
     @field_validator("url")
     @classmethod

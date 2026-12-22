@@ -32,7 +32,7 @@ def test_analyzer_preview_detects_platform_without_fetching() -> None:
     body = response.json()
     assert body["platform"] == "vimeo"
     assert body["supported"] is False
-    assert "configured yet" in body["message"]
+    assert "no usable extractor is configured" in body["message"]
     assert body["formats"] == []
 
 

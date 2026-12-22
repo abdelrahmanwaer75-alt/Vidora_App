@@ -11,4 +11,4 @@ router = APIRouter(tags=["analyzer"])
 @router.post("/analyzer/preview", response_model=AnalyzerResult)
 async def analyzer_preview(payload: AnalyzeRequest) -> AnalyzerResult:
     """Validate a public URL and identify its platform without fetching content."""
-    return await build_preview(str(payload.url))
+    return await build_preview(str(payload.url), authorized=payload.authorized)

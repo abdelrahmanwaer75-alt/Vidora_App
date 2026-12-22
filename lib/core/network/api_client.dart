@@ -179,11 +179,16 @@ class ApiClient {
     await _storage.clear();
   }
 
-  Future<AnalyzerResult> analyze(String url) async {
+  /// Reads title, duration and formats for [url].
+  ///
+  /// The backend only runs a platform extractor for a client that states it is
+  /// authorized to fetch this source, which is the same confirmation the user
+  /// gives before queueing a download.
+  Future<AnalyzerResult> analyze(String url, {bool authorized = true}) async {
     final response = await _request(
       () => _dio.post<Map<String, dynamic>>(
         '/api/v1/analyzer/preview',
-        data: {'url': url},
+        data: {'url': url, 'authorized': authorized},
         options: _options(),
       ),
     );

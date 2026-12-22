@@ -13,7 +13,13 @@ from app.db import engine
 
 from app.core.config import get_settings
 from app.db import init_database
-from app.extractors.base import AuthorizationRequired, DownloadNotAvailable, ExtractorUnavailable, TransientDownloadError
+from app.extractors.base import (
+    AuthorizationRequired,
+    DownloadCancelled,
+    DownloadNotAvailable,
+    ExtractorUnavailable,
+    TransientDownloadError,
+)
 from app.extractors.registry import registry
 from app.repositories.downloads import DownloadRepository
 from app.repositories.library import LibraryRepository
@@ -179,6 +185,17 @@ async def process_once(
             )
         _ack(queue, message.message_id)
         _publish(queue, task.id, "completed", output_path=result.output_path)
+        return True
+    except DownloadCancelled:
+        repository.update(
+            task.id,
+            status=DownloadStatus.CANCELLED.value,
+            cancelled_at=now(),
+            error_code=None,
+            error_message=None,
+        )
+        _ack(queue, message.message_id)
+        _publish(queue, task.id, "cancelled")
         return True
     except (DownloadNotAvailable, ExtractorUnavailable, AuthorizationRequired) as exc:
         _error_task(repository, task.id, "FEATURE_NOT_AVAILABLE", f"FEATURE_NOT_AVAILABLE: {exc}")

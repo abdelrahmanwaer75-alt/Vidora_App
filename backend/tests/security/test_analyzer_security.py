@@ -35,7 +35,7 @@ def test_allowed_platforms_are_detected_but_unavailable_adapters_are_truthful(ur
     assert body["resolution"] is None
     assert body["fps"] is None
     assert body["title"] is None
-    assert "configured yet" in body["message"]
+    assert "no usable extractor is configured" in body["message"]
     assert "fabricated" in body["message"]
 
 
