@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import logging
 import re
 import time
@@ -56,8 +57,55 @@ class RateLimiter:
 rate_limiter = RateLimiter()
 
 
+def _trusted_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for raw in settings.trusted_proxy_addresses.split(","):
+        entry = raw.strip()
+        if not entry:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError:
+            logger.warning("Ignoring an invalid trusted proxy entry")
+    return networks
+
+
+def _is_trusted(address: str, networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network]) -> bool:
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return any(ip in network for network in networks)
+
+
+def _forwarded_client(peer: str, header: str | None) -> str:
+    """Return the client address, honouring X-Forwarded-For only when trusted.
+
+    A proxy appends to X-Forwarded-For, so the right-most entries are the ones
+    written by infrastructure we control. Reading from the right and skipping
+    trusted proxies means a client cannot spoof its address by sending its own
+    header. With trust disabled the header is ignored entirely, which is what a
+    direct-to-internet deployment needs.
+    """
+    if not settings.trust_forwarded_for or not header:
+        return peer
+    networks = _trusted_networks()
+    if not _is_trusted(peer, networks):
+        return peer
+    for hop in reversed([item.strip() for item in header.split(",") if item.strip()]):
+        try:
+            candidate = str(ipaddress.ip_address(hop))
+        except ValueError:
+            continue
+        if _is_trusted(candidate, networks):
+            continue
+        return candidate
+    return peer
+
+
 def _client_key(request: Request) -> str:
-    client = request.client.host if request.client else "unknown"
+    peer = request.client.host if request.client else "unknown"
+    client = _forwarded_client(peer, request.headers.get("x-forwarded-for"))
     return client.replace("/", "_")[:128]
 
 

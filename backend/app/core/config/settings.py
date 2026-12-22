@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     access_token_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     refresh_token_ttl_seconds: int = Field(default=60 * 60 * 24 * 30, ge=3600, le=60 * 60 * 24 * 365)
     rate_limit_per_minute: int = Field(default=120, ge=10, le=10000)
+    trust_forwarded_for: bool = False
+    trusted_proxy_addresses: str = ""
     auth_rate_limit_per_minute: int = Field(default=60, ge=3, le=1000)
     analyzer_rate_limit_per_minute: int = Field(default=30, ge=3, le=1000)
     download_rate_limit_per_minute: int = Field(default=20, ge=3, le=1000)
