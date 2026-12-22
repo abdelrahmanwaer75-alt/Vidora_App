@@ -265,6 +265,9 @@ class YtDlpRunner:
             " %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s",
             "--print",
             f"after_move:{PATH_PREFIX} %(filepath)s",
+            # --print implies --quiet, which would hide every progress line.
+            "--no-quiet",
+            "--progress",
             url,
         ]
         stdout, stderr, code = await self._run(
