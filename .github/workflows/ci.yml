@@ -135,6 +135,8 @@ jobs:
         run: dart run build_runner build --delete-conflicting-outputs
       - name: Build debug APK
         run: flutter build apk --debug
+      - name: Build release APK (debug-signed fallback when no keystore is configured)
+        run: flutter build apk --release
 
   docker:
     name: Docker validation
