@@ -11,7 +11,8 @@ dependencies {
 
 android {
     namespace = "com.vidora.vidora"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_secure_storage requires its consumers to compile against API 37.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
