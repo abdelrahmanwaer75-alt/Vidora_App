@@ -4,7 +4,15 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.dependencies import get_current_user, get_playlist_repository
 from app.schemas.auth import UserResponse
-from app.schemas.playlists import Playlist, PlaylistCreate, PlaylistItemCreate, PlaylistMessage, PlaylistReorder, PlaylistUpdate
+from app.schemas.playlists import (
+    Playlist,
+    PlaylistCreate,
+    PlaylistDownloadRequest,
+    PlaylistItemCreate,
+    PlaylistMessage,
+    PlaylistReorder,
+    PlaylistUpdate,
+)
 from app.services.playlist_service import PlaylistService
 
 router = APIRouter(tags=["playlists"])
@@ -85,7 +93,23 @@ async def play_playlist(playlist_id: UUID, user: UserResponse = Depends(get_curr
 
 
 @router.post("/playlists/{playlist_id}/download", response_model=PlaylistMessage, status_code=202)
-async def download_playlist(playlist_id: UUID, user: UserResponse = Depends(get_current_user), service: PlaylistService = Depends(_service)) -> PlaylistMessage:
-    if service.get(user.id, playlist_id) is None:
+async def download_playlist(
+    playlist_id: UUID,
+    payload: PlaylistDownloadRequest | None = None,
+    user: UserResponse = Depends(get_current_user),
+    service: PlaylistService = Depends(_service),
+) -> PlaylistMessage:
+    """Queue a download for every item in the playlist that is not on disk."""
+    if not (payload.authorized if payload is not None else False):
+        raise HTTPException(status_code=403, detail="User authorization is required")
+    result = service.queue_downloads(user.id, playlist_id)
+    if result is None:
         raise _not_found("Playlist not found")
-    raise HTTPException(status_code=501, detail="FEATURE_NOT_AVAILABLE: playlist downloads require an approved extractor implementation")
+    playlist, queued, skipped = result
+    return PlaylistMessage(
+        message=(
+            f"Queued {queued} playlist item(s) for download; "
+            f"{skipped} already available or not downloadable."
+        ),
+        playlist=playlist,
+    )

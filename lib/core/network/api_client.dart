@@ -429,7 +429,11 @@ class ApiClient {
 
   Future<void> downloadPlaylist(String id) async {
     await _request(
-      () => _dio.post('/api/v1/playlists/$id/download', options: _options()),
+      () => _dio.post(
+        '/api/v1/playlists/$id/download',
+        data: {'authorized': true},
+        options: _options(),
+      ),
     );
   }
 
