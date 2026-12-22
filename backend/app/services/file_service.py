@@ -2,7 +2,7 @@ from uuid import UUID
 
 from app.repositories.library import LibraryRepository
 from app.services.files import FileManagerService
-from app.services.storage import StorageService
+from app.storage.media_storage import StorageService
 from app.schemas.files import FileActionResponse, FileInfoResponse
 
 
