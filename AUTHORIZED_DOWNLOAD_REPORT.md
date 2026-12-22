@@ -1,5 +1,7 @@
 # Vidora Authorized Download Adapter Report
 
+> **Superseded (22 December 2026).** The platform adapters described here as unavailable are now implemented on a shared yt-dlp worker adapter; see "Download engine" in [README.md](README.md). This document is kept as the record of the earlier state.
+
 ## Scope
 
 This phase reviewed the real media download path only. The implementation preserves the allowlist of Reddit, Vimeo, Dailymotion, SoundCloud, and Twitch. It does not add YouTube, Instagram, Facebook, TikTok, or X/Twitter, and it does not bypass DRM, CAPTCHA, authentication, paywalls, or anti-bot controls.

@@ -28,10 +28,18 @@ class Settings(BaseSettings):
     access_token_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     refresh_token_ttl_seconds: int = Field(default=60 * 60 * 24 * 30, ge=3600, le=60 * 60 * 24 * 365)
     rate_limit_per_minute: int = Field(default=120, ge=10, le=10000)
+    trust_forwarded_for: bool = False
+    trusted_proxy_addresses: str = ""
     auth_rate_limit_per_minute: int = Field(default=60, ge=3, le=1000)
     analyzer_rate_limit_per_minute: int = Field(default=30, ge=3, le=1000)
     download_rate_limit_per_minute: int = Field(default=20, ge=3, le=1000)
     cors_allow_credentials: bool = True
+    extractor_platforms: str = "reddit,vimeo,dailymotion,soundcloud,twitch"
+    ytdlp_binary: str | None = None
+    ytdlp_timeout_seconds: int = Field(default=1800, ge=60, le=14400)
+    ytdlp_metadata_timeout_seconds: int = Field(default=120, ge=10, le=900)
+    ytdlp_max_filesize_mb: int = Field(default=2048, ge=1, le=20480)
+    ytdlp_socket_timeout_seconds: int = Field(default=20, ge=5, le=120)
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

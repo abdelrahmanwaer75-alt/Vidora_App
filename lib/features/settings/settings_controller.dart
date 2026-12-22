@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/storage/settings_storage.dart';
 
 final settingsProvider =
     StateNotifierProvider<SettingsController, SettingsState>(
@@ -18,8 +22,41 @@ class SettingsState {
 }
 
 class SettingsController extends StateNotifier<SettingsState> {
-  SettingsController() : super(const SettingsState());
+  SettingsController({
+    this._storage = const SettingsStorage(),
+    SettingsState? initial,
+  }) : super(initial ?? const SettingsState()) {
+    unawaited(_restore());
+  }
 
-  void setLocale(String value) => state = state.copyWith(locale: value);
-  void setTheme(String value) => state = state.copyWith(themeMode: value);
+  static const supportedLocales = {'en', 'ar'};
+  static const supportedThemeModes = {'system', 'light', 'dark'};
+
+  final SettingsStorage _storage;
+
+  Future<void> _restore() async {
+    final stored = await _storage.read();
+    final locale = supportedLocales.contains(stored.locale)
+        ? stored.locale!
+        : state.locale;
+    final themeMode = supportedThemeModes.contains(stored.themeMode)
+        ? stored.themeMode!
+        : state.themeMode;
+    if (locale == state.locale && themeMode == state.themeMode) return;
+    state = SettingsState(locale: locale, themeMode: themeMode);
+  }
+
+  void setLocale(String value) {
+    if (!supportedLocales.contains(value) || value == state.locale) return;
+    state = state.copyWith(locale: value);
+    unawaited(_storage.saveLocale(value));
+  }
+
+  void setTheme(String value) {
+    if (!supportedThemeModes.contains(value) || value == state.themeMode) {
+      return;
+    }
+    state = state.copyWith(themeMode: value);
+    unawaited(_storage.saveThemeMode(value));
+  }
 }

@@ -21,6 +21,14 @@ class DownloadNotAvailable(RuntimeError):
     """Raised when an approved extractor has no implemented download operation."""
 
 
+class DownloadCancelled(RuntimeError):
+    """Raised when the user cancelled a running download."""
+
+
+class ExtractorFailure(RuntimeError):
+    """Raised when an approved adapter fails in a way the client should see."""
+
+
 class TransientDownloadError(RuntimeError):
     """Raised for failures that may succeed when retried with bounded backoff."""
 
@@ -54,7 +62,11 @@ class ExtractorMetadata:
 
 class PlatformExtractor(ABC):
     platform: Platform
-    available: bool = False
+
+    @property
+    def available(self) -> bool:
+        """Whether this platform has a configured, usable adapter."""
+        return False
 
     async def analyze(self, url: str, authorized: bool = False) -> AnalyzerResult:
         if not self.available:
@@ -93,7 +105,7 @@ class PlatformExtractor(ABC):
     ) -> DownloadResult:
         raise DownloadNotAvailable("No authorized download implementation is configured")
 
-    def unavailable_result(self, url: str) -> AnalyzerResult:
+    def unavailable_result(self, url: str, *, reason: str | None = None) -> AnalyzerResult:
         return AnalyzerResult(
             url=as_http_url(url),
             platform=self.platform,
@@ -106,7 +118,8 @@ class PlatformExtractor(ABC):
             limitations=["metadata_unavailable", "formats_unavailable", "download_unavailable"],
             message=(
                 "FEATURE_NOT_AVAILABLE: "
-                f"{self.platform.value.title()} is recognized, but no platform-approved extractor is configured yet. "
+                f"{self.platform.value.title()} is recognized, but no usable extractor is configured: "
+                f"{reason or 'the adapter is disabled in this deployment'}. "
                 "No metadata, formats, size, duration, progress, or download URL were fetched or fabricated."
             ),
         )

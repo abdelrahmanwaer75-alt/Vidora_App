@@ -1,12 +1,9 @@
-from app.extractors.base import ExtractorMetadata, ExtractorUnavailable, PlatformExtractor
-from app.schemas.analyzer import MediaFormat, Platform
+from app.extractors.ytdlp.adapter import YtDlpExtractor
+from app.schemas.analyzer import Platform
 
 
-class TwitchExtractor(PlatformExtractor):
+class TwitchExtractor(YtDlpExtractor):
+    """Twitch support through the shared yt-dlp adapter."""
+
     platform = Platform.TWITCH
-
-    async def get_metadata(self, url: str) -> ExtractorMetadata:
-        raise ExtractorUnavailable("Twitch adapter is not configured")
-
-    async def get_formats(self, url: str) -> list[MediaFormat]:
-        raise ExtractorUnavailable("Twitch adapter is not configured")
+    allowed_hosts = ("twitch.tv",)

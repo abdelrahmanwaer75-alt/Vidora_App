@@ -18,7 +18,7 @@ async def create_download(
     service: DownloadService = Depends(get_download_service_dependency),
 ) -> DownloadTaskAccepted:
     task = service.create(payload, user.id, idempotency_key=idempotency_key)
-    return DownloadTaskAccepted(task=task, message="Download queued for the authenticated account. A background worker will process it when an authorized adapter is available.")
+    return DownloadTaskAccepted(task=task, message="Download queued for the authenticated account. A background worker will process it.")
 
 
 @router.get("/downloads", response_model=list[DownloadTask])

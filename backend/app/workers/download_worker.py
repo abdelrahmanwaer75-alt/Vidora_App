@@ -13,7 +13,13 @@ from app.db import engine
 
 from app.core.config import get_settings
 from app.db import init_database
-from app.extractors.base import AuthorizationRequired, DownloadNotAvailable, ExtractorUnavailable, TransientDownloadError
+from app.extractors.base import (
+    AuthorizationRequired,
+    DownloadCancelled,
+    DownloadNotAvailable,
+    ExtractorUnavailable,
+    TransientDownloadError,
+)
 from app.extractors.registry import registry
 from app.repositories.downloads import DownloadRepository
 from app.repositories.library import LibraryRepository
@@ -87,7 +93,12 @@ async def process_once(
         _ack(queue, message.message_id)
         return True
 
-    if task.status in {DownloadStatus.COMPLETED, DownloadStatus.CANCELLED, DownloadStatus.FAILED}:
+    if task.status in {
+        DownloadStatus.COMPLETED,
+        DownloadStatus.CANCELLED,
+        DownloadStatus.FAILED,
+        DownloadStatus.PAUSED,
+    }:
         _ack(queue, message.message_id)
         return True
     if task.status == DownloadStatus.CANCELLING:
@@ -112,11 +123,19 @@ async def process_once(
 
     async def is_cancelled() -> bool:
         current = repository.get_any(task.id)
-        return current is None or current.status in {DownloadStatus.CANCELLING, DownloadStatus.CANCELLED}
+        return current is None or current.status in {
+            DownloadStatus.CANCELLING,
+            DownloadStatus.CANCELLED,
+            DownloadStatus.PAUSED,
+        }
 
     async def progress(bytes_downloaded: int, total_bytes: int | None, speed: float | None, eta: int | None) -> None:
         current = repository.get_any(task.id)
-        if current is None or current.status in {DownloadStatus.CANCELLING, DownloadStatus.CANCELLED}:
+        if current is None or current.status in {
+            DownloadStatus.CANCELLING,
+            DownloadStatus.CANCELLED,
+            DownloadStatus.PAUSED,
+        }:
             return
         percent = (bytes_downloaded / total_bytes * 100) if total_bytes else None
         repository.update(
@@ -140,6 +159,10 @@ async def process_once(
         current = repository.get_any(task.id)
         if current is None:
             _ack(queue, message.message_id)
+            return True
+        if current.status == DownloadStatus.PAUSED:
+            _ack(queue, message.message_id)
+            _publish(queue, task.id, "paused")
             return True
         if current.status in {DownloadStatus.CANCELLING, DownloadStatus.CANCELLED} or await is_cancelled():
             repository.update(task.id, status=DownloadStatus.CANCELLED.value, cancelled_at=now())
@@ -179,6 +202,22 @@ async def process_once(
             )
         _ack(queue, message.message_id)
         _publish(queue, task.id, "completed", output_path=result.output_path)
+        return True
+    except DownloadCancelled:
+        current = repository.get_any(task.id)
+        if current is not None and current.status == DownloadStatus.PAUSED:
+            _ack(queue, message.message_id)
+            _publish(queue, task.id, "paused")
+            return True
+        repository.update(
+            task.id,
+            status=DownloadStatus.CANCELLED.value,
+            cancelled_at=now(),
+            error_code=None,
+            error_message=None,
+        )
+        _ack(queue, message.message_id)
+        _publish(queue, task.id, "cancelled")
         return True
     except (DownloadNotAvailable, ExtractorUnavailable, AuthorizationRequired) as exc:
         _error_task(repository, task.id, "FEATURE_NOT_AVAILABLE", f"FEATURE_NOT_AVAILABLE: {exc}")

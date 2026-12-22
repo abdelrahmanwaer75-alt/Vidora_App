@@ -1,5 +1,6 @@
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -10,7 +11,8 @@ dependencies {
 
 android {
     namespace = "com.vidora.vidora"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_secure_storage requires its consumers to compile against API 37.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

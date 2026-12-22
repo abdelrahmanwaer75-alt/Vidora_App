@@ -63,12 +63,54 @@ class DownloadService:
         return updated
 
     def pause(self, task_id: UUID, owner_id: UUID) -> DownloadTask:
-        self.get(task_id, owner_id)
-        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="FEATURE_NOT_AVAILABLE: pause requires an extractor with native pause support")
+        """Stop a running transfer and keep the partial file for resume.
+
+        The worker sees PAUSED through its cancellation callback, terminates the
+        yt-dlp process and leaves the task paused; yt-dlp keeps the .part file,
+        so resume continues from the same byte instead of starting over.
+        """
+        task = self.get(task_id, owner_id)
+        if task.status == DownloadStatus.PAUSED:
+            return task
+        if task.status in {
+            DownloadStatus.COMPLETED,
+            DownloadStatus.CANCELLED,
+            DownloadStatus.FAILED,
+            DownloadStatus.CANCELLING,
+        }:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"A {task.status.value} download cannot be paused",
+            )
+        try:
+            updated = self._repository.transition(task.id, DownloadStatus.PAUSED)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        if updated is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Download task not found")
+        self._queue.publish_event(task.id, "paused")
+        return updated
 
     def resume(self, task_id: UUID, owner_id: UUID) -> DownloadTask:
-        self.get(task_id, owner_id)
-        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="FEATURE_NOT_AVAILABLE: resume requires an extractor with native pause support")
+        task = self.get(task_id, owner_id)
+        if task.status != DownloadStatus.PAUSED:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only paused downloads can be resumed")
+        try:
+            updated = self._repository.transition(task.id, DownloadStatus.QUEUED)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        if updated is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Download task not found")
+        if self._queue.enqueue(task.id, attempt=updated.retry_count) is None:
+            self._repository.update(
+                task.id,
+                status=DownloadStatus.FAILED.value,
+                error_code="REDIS_UNAVAILABLE",
+                error_message="Redis Streams unavailable; download was not resumed",
+            )
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Redis Streams unavailable; download was not resumed")
+        self._queue.publish_event(task.id, "queued")
+        return updated
 
     def retry(self, task_id: UUID, owner_id: UUID) -> DownloadTask:
         task = self.get(task_id, owner_id)

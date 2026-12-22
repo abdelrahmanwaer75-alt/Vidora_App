@@ -47,12 +47,52 @@ def test_download_state_machine_allows_only_declared_lifecycle_edges() -> None:
         require_transition(DownloadStatus.CANCELLED, DownloadStatus.STARTING)
 
 
-def test_pause_and_resume_are_explicitly_unavailable_without_native_adapter_support() -> None:
-    service = DownloadService(DownloadRepository(), queue=cast(DownloadQueue, QueueFake()), extractor_registry=RegistryFake())
+def test_pause_stops_a_queued_download_and_resume_requeues_it() -> None:
+    queue = QueueFake()
+    service = DownloadService(
+        DownloadRepository(),
+        queue=cast(DownloadQueue, queue),
+        extractor_registry=RegistryFake(),
+    )
     task = service.create(payload(), OWNER)
-    with pytest.raises(HTTPException) as pause_error:
+
+    paused = service.pause(task.id, OWNER)
+    assert paused.status is DownloadStatus.PAUSED
+    # Pausing twice is harmless: the second call returns the same task.
+    assert service.pause(task.id, OWNER).status is DownloadStatus.PAUSED
+
+    resumed = service.resume(task.id, OWNER)
+    assert resumed.status is DownloadStatus.QUEUED
+
+
+def test_pause_rejects_finished_downloads() -> None:
+    service = DownloadService(
+        DownloadRepository(),
+        queue=cast(DownloadQueue, QueueFake()),
+        extractor_registry=RegistryFake(),
+    )
+    task = service.create(payload(), OWNER)
+    DownloadRepository().update(task.id, status=DownloadStatus.COMPLETED.value)
+    with pytest.raises(HTTPException) as error:
         service.pause(task.id, OWNER)
-    assert pause_error.value.status_code == 501
-    with pytest.raises(HTTPException) as resume_error:
+    assert error.value.status_code == 409
+
+
+def test_resume_requires_a_paused_download() -> None:
+    service = DownloadService(
+        DownloadRepository(),
+        queue=cast(DownloadQueue, QueueFake()),
+        extractor_registry=RegistryFake(),
+    )
+    task = service.create(payload(), OWNER)
+    with pytest.raises(HTTPException) as error:
         service.resume(task.id, OWNER)
-    assert resume_error.value.status_code == 501
+    assert error.value.status_code == 409
+
+
+def test_state_machine_allows_the_pause_edges() -> None:
+    assert can_transition(DownloadStatus.QUEUED, DownloadStatus.PAUSED)
+    assert can_transition(DownloadStatus.DOWNLOADING, DownloadStatus.PAUSED)
+    assert can_transition(DownloadStatus.PAUSED, DownloadStatus.QUEUED)
+    assert can_transition(DownloadStatus.PAUSED, DownloadStatus.CANCELLING)
+    assert not can_transition(DownloadStatus.PAUSED, DownloadStatus.COMPLETED)

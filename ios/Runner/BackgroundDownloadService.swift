@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import CryptoKit
 import UIKit
 import UserNotifications
 
@@ -138,7 +137,8 @@ final class BackgroundDownloadService: NSObject, URLSessionDownloadDelegate, UNU
   }
 
   private func findTask(_ taskId: String) -> URLSessionDownloadTask? {
-    tasks.first(where: { $0.value == taskId })?.value
+    guard let identifier = taskIds.first(where: { $0.value == taskId })?.key else { return nil }
+    return tasks[identifier]
   }
 
   private func cleanup(_ identifier: Int) {

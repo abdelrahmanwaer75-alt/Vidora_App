@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services.storage import StorageService
+from app.storage.media_storage import StorageService
 
 
 def test_storage_save_metadata_rename_move_delete(tmp_path: Path):

@@ -2,9 +2,9 @@ from app.schemas.downloads import DownloadStatus
 
 
 ALLOWED_TRANSITIONS: dict[DownloadStatus, frozenset[DownloadStatus]] = {
-    DownloadStatus.QUEUED: frozenset({DownloadStatus.STARTING, DownloadStatus.CANCELLED, DownloadStatus.FAILED}),
-    DownloadStatus.STARTING: frozenset({DownloadStatus.DOWNLOADING, DownloadStatus.CANCELLING, DownloadStatus.FAILED, DownloadStatus.QUEUED}),
-    DownloadStatus.DOWNLOADING: frozenset({DownloadStatus.COMPLETED, DownloadStatus.CANCELLING, DownloadStatus.FAILED, DownloadStatus.QUEUED}),
+    DownloadStatus.QUEUED: frozenset({DownloadStatus.STARTING, DownloadStatus.PAUSED, DownloadStatus.CANCELLED, DownloadStatus.FAILED}),
+    DownloadStatus.STARTING: frozenset({DownloadStatus.DOWNLOADING, DownloadStatus.PAUSED, DownloadStatus.CANCELLING, DownloadStatus.FAILED, DownloadStatus.QUEUED}),
+    DownloadStatus.DOWNLOADING: frozenset({DownloadStatus.COMPLETED, DownloadStatus.PAUSED, DownloadStatus.CANCELLING, DownloadStatus.FAILED, DownloadStatus.QUEUED}),
     DownloadStatus.PAUSED: frozenset({DownloadStatus.QUEUED, DownloadStatus.CANCELLING}),
     DownloadStatus.CANCELLING: frozenset({DownloadStatus.CANCELLED, DownloadStatus.FAILED}),
     DownloadStatus.COMPLETED: frozenset(),

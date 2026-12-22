@@ -51,4 +51,10 @@ def test_playlist_authorization_and_feature_gate():
     assert client.post(f"/api/v1/playlists/{playlist_id}/items", headers=other, json={"library_item_id": library_id}).status_code == 404
     assert client.patch(f"/api/v1/playlists/{playlist_id}", headers=other, json={"name": "Stolen"}).status_code == 404
     assert client.delete(f"/api/v1/playlists/{playlist_id}", headers=other).status_code == 404
-    assert client.post(f"/api/v1/playlists/{playlist_id}/download", headers=owner).status_code == 501
+    # The playlist download re-queues the caller's own items and needs the same
+    # explicit authorization flag as a single download.
+    assert client.post(f"/api/v1/playlists/{playlist_id}/download", headers=owner).status_code == 403
+    assert client.post(f"/api/v1/playlists/{playlist_id}/download", headers=other, json={"authorized": True}).status_code == 404
+    queued = client.post(f"/api/v1/playlists/{playlist_id}/download", headers=owner, json={"authorized": True})
+    assert queued.status_code == 202
+    assert "Queued" in queued.json()["message"]

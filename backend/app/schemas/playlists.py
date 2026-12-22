@@ -48,6 +48,13 @@ class Playlist(BaseModel):
     updated_at: datetime
 
 
+class PlaylistDownloadRequest(BaseModel):
+    authorized: bool = Field(
+        default=False,
+        description="The client confirms it is authorized to download the sources in this playlist",
+    )
+
+
 class PlaylistMessage(BaseModel):
     message: str
     playlist: Playlist | None = None
