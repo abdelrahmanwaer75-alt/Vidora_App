@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 
 import '../config/app_config.dart';
@@ -31,6 +33,7 @@ class ApiClient {
   final SessionStorage _storage;
   String? _accessToken;
   String? _refreshToken;
+  Future<AuthSession?>? _refreshing;
 
   String? get accessToken => _accessToken;
   Dio get dio => _dio;
@@ -47,6 +50,7 @@ class ApiClient {
         '/api/v1/auth/login',
         data: {'email': email, 'password': password},
       ),
+      authenticated: false,
     );
     return _saveSession(AuthSession.fromJson(response.data ?? const {}));
   }
@@ -57,6 +61,7 @@ class ApiClient {
         '/api/v1/auth/register',
         data: {'email': email, 'password': password},
       ),
+      authenticated: false,
     );
     return login(email, password);
   }
@@ -95,21 +100,61 @@ class ApiClient {
     }
   }
 
+  /// Exchanges the stored refresh token for a new token pair.
+  ///
+  /// The backend rotates refresh tokens on every use, so the new pair is
+  /// written to secure storage before this returns. Throws [ApiFailure] with
+  /// [FailureKind.unauthorized] when the session cannot be renewed.
   Future<AuthSession> refresh() async {
-    final refreshToken = _refreshToken ?? await _storage.readRefreshToken();
-    if (refreshToken == null || refreshToken.isEmpty) {
+    final session = await _refreshSession();
+    if (session == null) {
       throw const ApiFailure(
         FailureKind.unauthorized,
-        'Refresh token is missing',
+        'Session expired. Sign in again.',
       );
     }
-    final response = await _request(
-      () => _dio.post<Map<String, dynamic>>(
-        '/api/v1/auth/refresh',
-        data: {'refresh_token': refreshToken},
-      ),
-    );
-    return _saveSession(AuthSession.fromJson(response.data ?? const {}));
+    return session;
+  }
+
+  /// Renews the session once, even when several requests hit a 401 together.
+  Future<AuthSession?> _refreshSession() async {
+    final inFlight = _refreshing;
+    if (inFlight != null) return inFlight;
+    final completer = Completer<AuthSession?>();
+    _refreshing = completer.future;
+    try {
+      final session = await _performRefresh();
+      completer.complete(session);
+      return session;
+    } finally {
+      _refreshing = null;
+    }
+  }
+
+  Future<AuthSession?> _performRefresh() async {
+    final refreshToken = _refreshToken ?? await _storage.readRefreshToken();
+    if (refreshToken == null || refreshToken.isEmpty) {
+      await clearSession();
+      return null;
+    }
+    try {
+      final response = await _request(
+        () => _dio.post<Map<String, dynamic>>(
+          '/api/v1/auth/refresh',
+          data: {'refresh_token': refreshToken},
+        ),
+        authenticated: false,
+      );
+      final session = AuthSession.fromJson(response.data ?? const {});
+      if (session.accessToken.isEmpty || session.refreshToken.isEmpty) {
+        await clearSession();
+        return null;
+      }
+      return _saveSession(session);
+    } on ApiFailure {
+      await clearSession();
+      return null;
+    }
   }
 
   Future<void> logout() async {
@@ -419,29 +464,48 @@ class ApiClient {
     return session;
   }
 
+  /// Runs a request, renewing an expired access token once before giving up.
+  ///
+  /// The access token lives for 15 minutes; without this retry every screen
+  /// would fail with 401 as soon as it lapsed.
   Future<Response<T>> _request<T>(
-    Future<Response<T>> Function() request,
-  ) async {
+    Future<Response<T>> Function() request, {
+    bool authenticated = true,
+  }) async {
     try {
       return await request();
     } on DioException catch (error) {
-      final status = error.response?.statusCode;
-      final kind = status == 401
-          ? FailureKind.unauthorized
-          : status != null && status >= 400 && status < 500
-          ? FailureKind.validation
-          : status != null && status >= 500
-          ? FailureKind.server
-          : error.type == DioExceptionType.connectionError ||
-                error.type == DioExceptionType.connectionTimeout
-          ? FailureKind.offline
-          : FailureKind.unknown;
-      final data = error.response?.data;
-      final message = data is Map && data['detail'] is String
-          ? data['detail'] as String
-          : error.message ?? 'Request failed';
-      throw ApiFailure(kind, message, statusCode: status);
+      if (error.response?.statusCode == 401 && authenticated) {
+        final session = await _refreshSession();
+        if (session != null) {
+          try {
+            return await request();
+          } on DioException catch (retryError) {
+            throw _failureFrom(retryError);
+          }
+        }
+      }
+      throw _failureFrom(error);
     }
+  }
+
+  ApiFailure _failureFrom(DioException error) {
+    final status = error.response?.statusCode;
+    final kind = status == 401
+        ? FailureKind.unauthorized
+        : status != null && status >= 400 && status < 500
+        ? FailureKind.validation
+        : status != null && status >= 500
+        ? FailureKind.server
+        : error.type == DioExceptionType.connectionError ||
+              error.type == DioExceptionType.connectionTimeout
+        ? FailureKind.offline
+        : FailureKind.unknown;
+    final data = error.response?.data;
+    final message = data is Map && data['detail'] is String
+        ? data['detail'] as String
+        : error.message ?? 'Request failed';
+    return ApiFailure(kind, message, statusCode: status);
   }
 
   static List<Map<String, dynamic>> _objects(Object? value) => value is List
