@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     access_token_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     refresh_token_ttl_seconds: int = Field(default=60 * 60 * 24 * 30, ge=3600, le=60 * 60 * 24 * 365)
     rate_limit_per_minute: int = Field(default=120, ge=10, le=10000)
+    public_app_url: str = "http://localhost:8080"
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_use_tls: bool = True
+    smtp_username: str = ""
+    smtp_password: str = ""
+    email_from: str = ""
+    email_from_name: str = "Vidora"
     trust_forwarded_for: bool = False
     trusted_proxy_addresses: str = ""
     auth_rate_limit_per_minute: int = Field(default=60, ge=3, le=1000)
